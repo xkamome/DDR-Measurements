@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DDR Measurement System</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<style>
+  :root {
+    --bg: #0f0f13; --surface: #1a1a24; --border: #2a2a3a;
+    --text: #e0e0e8; --muted: #8888a0; --accent: #6c5ce7;
+    --green: #00b894; --yellow: #fdcb6e; --red: #e17055;
+    --blue: #74b9ff; --pink: #fd79a8;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Segoe UI', 'Noto Sans TC', system-ui, sans-serif;
+    background: var(--bg); color: var(--text);
+    line-height: 1.6; padding: 0;
+  }
+
+  /* Header */
+  .header {
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+    border-bottom: 2px solid var(--accent);
+    padding: 24px 32px; display: flex; align-items: center; gap: 24px;
+  }
+  .header h1 { font-size: 1.8em; font-weight: 700; letter-spacing: 1px; }
+  .header h1 span { color: var(--accent); }
+  .player-badge {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 16px; display: flex; gap: 16px;
+    font-size: 0.9em;
+  }
+  .player-badge .name { font-weight: 600; color: var(--accent); }
+  .player-badge .code { color: var(--muted); }
+
+  /* Controls */
+  .controls {
+    background: var(--surface); padding: 16px 32px;
+    border-bottom: 1px solid var(--border);
+    display: flex; gap: 16px; align-items: center; flex-wrap: wrap;
+  }
+  .controls label { color: var(--muted); font-size: 0.85em; }
+  .controls select {
+    background: var(--bg); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px 12px; font-size: 0.9em; cursor: pointer;
+  }
+  .controls select:focus { outline: none; border-color: var(--accent); }
+
+  /* Layout */
+  .content { max-width: 1400px; margin: 0 auto; padding: 24px 32px; }
+  .grid { display: grid; gap: 24px; }
+  .grid-2 { grid-template-columns: 1fr 1fr; }
+  .grid-3 { grid-template-columns: 1fr 1fr 1fr; }
+  @media (max-width: 1000px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+
+  /* Cards */
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 20px; position: relative;
+  }
+  .card h2 {
+    font-size: 1em; color: var(--muted); text-transform: uppercase;
+    letter-spacing: 1.5px; margin-bottom: 16px; font-weight: 600;
+  }
+
+  /* Stat boxes */
+  .stats { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
+  .stat {
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: 10px; padding: 16px 20px; flex: 1; min-width: 150px;
+  }
+  .stat .value { font-size: 2em; font-weight: 700; }
+  .stat .label { font-size: 0.8em; color: var(--muted); margin-top: 4px; }
+  .stat.accent .value { color: var(--accent); }
+  .stat.green .value  { color: var(--green); }
+  .stat.yellow .value { color: var(--yellow); }
+
+  /* Charts */
+  .chart-container { position: relative; height: 350px; }
+  .chart-container.tall { height: 450px; }
+
+  /* Table */
+  .perf-table { width: 100%; border-collapse: collapse; font-size: 0.85em; }
+  .perf-table th {
+    text-align: left; padding: 8px 12px; border-bottom: 2px solid var(--border);
+    color: var(--muted); font-weight: 600; font-size: 0.85em;
+    text-transform: uppercase; letter-spacing: 0.5px; position: sticky; top: 0;
+    background: var(--surface);
+  }
+  .perf-table td { padding: 6px 12px; border-bottom: 1px solid var(--border); }
+  .perf-table tr:hover td { background: rgba(108, 92, 231, 0.08); }
+  .perf-tag {
+    display: inline-block; padding: 2px 8px; border-radius: 4px;
+    font-size: 0.8em; font-weight: 600;
+  }
+  .perf-tag.exceptional { background: rgba(0, 184, 148, 0.15); color: var(--green); }
+  .perf-tag.above       { background: rgba(116, 185, 255, 0.15); color: var(--blue); }
+  .perf-tag.good        { background: rgba(253, 203, 110, 0.15); color: var(--yellow); }
+  .perf-tag.target      { background: rgba(136, 136, 160, 0.1);  color: var(--muted); }
+  .perf-tag.below       { background: rgba(225, 112, 85, 0.15);  color: var(--red); }
+  .perf-tag.struggling  { background: rgba(225, 112, 85, 0.25);  color: var(--red); }
+
+  .aaa-mark { color: var(--yellow); margin-right: 4px; }
+  .scroll-box { max-height: 500px; overflow-y: auto; }
+  .scroll-box::-webkit-scrollbar { width: 6px; }
+  .scroll-box::-webkit-scrollbar-track { background: var(--bg); }
+  .scroll-box::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  .loading { text-align: center; padding: 60px; color: var(--muted); }
+  .tab-row { display: flex; gap: 8px; margin-bottom: 16px; }
+  .tab-btn {
+    background: var(--bg); border: 1px solid var(--border); color: var(--muted);
+    padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 0.85em;
+  }
+  .tab-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>DDR <span>Measurement</span></h1>
+  <div class="player-badge" id="playerBadge">
+    <span class="name" id="playerName">Loading...</span>
+    <span class="code" id="playerCode"></span>
+    <span id="playerFlare"></span>
+  </div>
+</div>
+
+<div class="controls">
+  <label>Mode</label>
+  <select id="selMode"></select>
+  <label>Difficulty</label>
+  <select id="selDiff"></select>
+  <label>Min Level</label>
+  <select id="selMinLv">
+    <option value="0">All</option>
+    <option value="8">8+</option>
+    <option value="10">10+</option>
+    <option value="12">12+</option>
+    <option value="14" selected>14+</option>
+    <option value="15">15+</option>
+    <option value="16">16+</option>
+    <option value="17">17+</option>
+  </select>
+</div>
+
+<div class="content" id="mainContent">
+  <div class="loading">Loading data...</div>
+</div>
+
+<script>
+// ── State ───────────────────────────────────────────────────────────────
+let chartInstances = {};
+
+// ── API ─────────────────────────────────────────────────────────────────
+async function fetchModes() {
+  const res = await fetch('/api/modes');
+  return res.json();
+}
+
+async function fetchAnalysis(mode, diff, minLevel) {
+  const res = await fetch(`/api/analysis?mode=${mode}&diff=${diff}&min_level=${minLevel}`);
+  return res.json();
+}
+
+// ── Performance helpers ─────────────────────────────────────────────────
+function perfLabel(p) {
+  if (p >= 1.5) return { text: 'Exceptional', cls: 'exceptional' };
+  if (p >= 0.75) return { text: 'Above Avg', cls: 'above' };
+  if (p >= 0.25) return { text: 'Good', cls: 'good' };
+  if (p >= -0.25) return { text: 'On Target', cls: 'target' };
+  if (p >= -0.75) return { text: 'Below Avg', cls: 'below' };
+  return { text: 'Struggling', cls: 'struggling' };
+}
+
+function perfColor(p) {
+  if (p >= 1.5) return '#00b894';
+  if (p >= 0.75) return '#74b9ff';
+  if (p >= 0.25) return '#fdcb6e';
+  if (p >= -0.25) return '#888';
+  if (p >= -0.75) return '#e17055';
+  return '#d63031';
+}
+
+// ── Chart builders ──────────────────────────────────────────────────────
+function destroyCharts() {
+  Object.values(chartInstances).forEach(c => c.destroy());
+  chartInstances = {};
+}
+
+function buildScatterChart(canvasId, charts, model) {
+  const ctx = document.getElementById(canvasId).getContext('2d');
+
+  // Generate sigmoid curve points
+  const minD = Math.floor(Math.min(...charts.map(c => c.abs_diff)));
+  const maxD = Math.ceil(Math.max(...charts.map(c => c.abs_diff)));
+  const curvePoints = [];
+  for (let d = minD; d <= maxD; d += 0.1) {
+    const p = 1 / (1 + Math.exp(-(model.intercept + model.slope * d)));
+    curvePoints.push({ x: d, y: p * 1000000 });
+  }
+
+  chartInstances[canvasId] = new Chart(ctx, {
+    type: 'scatter',
+    data: {
+      datasets: [
+        {
+          label: 'Your Score',
+          data: charts.map(c => ({ x: c.abs_diff, y: c.score, title: c.song_title,
+                                    perf: c.perf, aaa: c.is_aaa })),
+          pointBackgroundColor: charts.map(c => perfColor(c.perf)),
+          pointBorderColor: charts.map(c => c.is_aaa ? '#fdcb6e' : 'transparent'),
+          pointBorderWidth: charts.map(c => c.is_aaa ? 2 : 0),
+          pointRadius: 4,
+          pointHoverRadius: 7,
+        },
+        {
+          label: 'AAA Line (999,000)',
+          data: [{ x: minD, y: 999000 }, { x: maxD, y: 999000 }],
+          type: 'line', borderColor: 'rgba(253, 203, 110, 0.4)',
+          borderDash: [6, 4], borderWidth: 1, pointRadius: 0,
+        },
+        {
+          label: 'Model Expected (50% AAA curve)',
+          data: curvePoints, type: 'line',
+          borderColor: 'rgba(108, 92, 231, 0.6)',
+          borderWidth: 2, pointRadius: 0, tension: 0.4,
+        }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        tooltip: {
+          callbacks: {
+            label(ctx) {
+              const d = ctx.raw;
+              if (!d.title) return `Score: ${d.y?.toLocaleString()}`;
+              return [
+                d.title,
+                `Score: ${d.y.toLocaleString()}  |  Diff: ${d.x.toFixed(2)}`,
+                `Perf: ${d.perf > 0 ? '+' : ''}${d.perf.toFixed(2)}  ${d.aaa ? '★ AAA' : ''}`
+              ];
+            }
+          }
+        },
+        legend: { labels: { color: '#8888a0', font: { size: 11 } } }
+      },
+      scales: {
+        x: {
+          title: { display: true, text: 'Absolute Difficulty (Level + Tier)', color: '#8888a0' },
+          grid: { color: 'rgba(42,42,58,0.5)' }, ticks: { color: '#8888a0' }
+        },
+        y: {
+          title: { display: true, text: 'Score', color: '#8888a0' },
+          min: 880000, max: 1002000,
+          grid: { color: 'rgba(42,42,58,0.5)' }, ticks: { color: '#8888a0',
+            callback: v => (v / 1000).toFixed(0) + 'k' }
+        }
+      }
+    }
+  });
+}
+
+function buildLevelChart(canvasId, summary) {
+  const ctx = document.getElementById(canvasId).getContext('2d');
+  chartInstances[canvasId] = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: summary.map(s => `Lv${s.level}`),
+      datasets: [
+        {
+          label: 'AAA Rate',
+          data: summary.map(s => s.aaa_rate * 100),
+          backgroundColor: summary.map(s =>
+            s.aaa_rate > 0.3 ? '#00b894' : s.aaa_rate > 0.1 ? '#fdcb6e' : '#e17055'),
+          borderRadius: 4, barPercentage: 0.7,
+        }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            afterLabel(ctx) {
+              const s = summary[ctx.dataIndex];
+              return `${s.aaa}/${s.count} charts  |  Avg: ${s.avg_score.toLocaleString()}`;
+            }
+          }
+        }
+      },
+      scales: {
+        x: { grid: { display: false }, ticks: { color: '#8888a0' } },
+        y: {
+          title: { display: true, text: 'AAA Rate (%)', color: '#8888a0' },
+          max: 100, grid: { color: 'rgba(42,42,58,0.3)' }, ticks: { color: '#8888a0' }
+        }
+      }
+    }
+  });
+}
+
+function buildPerfDistChart(canvasId, charts) {
+  const ctx = document.getElementById(canvasId).getContext('2d');
+  const bins = {};
+  const step = 0.5;
+  charts.forEach(c => {
+    const bin = Math.floor(c.perf / step) * step;
+    const key = bin.toFixed(1);
+    bins[key] = (bins[key] || 0) + 1;
+  });
+  const keys = Object.keys(bins).sort((a, b) => +a - +b);
+
+  chartInstances[canvasId] = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: keys,
+      datasets: [{
+        label: 'Charts',
+        data: keys.map(k => bins[k]),
+        backgroundColor: keys.map(k => perfColor(+k)),
+        borderRadius: 3,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: {
+          title: { display: true, text: 'Performance Score', color: '#8888a0' },
+          grid: { display: false }, ticks: { color: '#8888a0' }
+        },
+        y: {
+          title: { display: true, text: 'Count', color: '#8888a0' },
+          grid: { color: 'rgba(42,42,58,0.3)' }, ticks: { color: '#8888a0' }
+        }
+      }
+    }
+  });
+}
+
+// ── Table builder ───────────────────────────────────────────────────────
+function buildTable(charts, limit = 30) {
+  return charts.slice(0, limit).map(c => {
+    const pl = perfLabel(c.perf);
+    const aaa = c.is_aaa ? '<span class="aaa-mark">★</span>' : '';
+    return `<tr>
+      <td>${aaa}${escHtml(c.song_title)}</td>
+      <td>${c.level}</td>
+      <td>${c.tier?.toFixed(2) ?? '—'}</td>
+      <td>${c.abs_diff?.toFixed(2) ?? '—'}</td>
+      <td>${c.score.toLocaleString()}</td>
+      <td>${c.perf > 0 ? '+' : ''}${c.perf.toFixed(2)}</td>
+      <td><span class="perf-tag ${pl.cls}">${pl.text}</span></td>
+    </tr>`;
+  }).join('');
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ── Render ──────────────────────────────────────────────────────────────
+function render(data) {
+  destroyCharts();
+
+  const { player, model, level_summary, charts, total_charts, mode, difficulty } = data;
+
+  // Player badge
+  document.getElementById('playerName').textContent = player.player_name;
+  document.getElementById('playerCode').textContent = `DDR Code: ${player.ddr_code}`;
+  document.getElementById('playerFlare').textContent =
+    `Flare SP: ${player.flare_sp} | DP: ${player.flare_dp}`;
+
+  const totalAAA = charts.filter(c => c.is_aaa).length;
+
+  document.getElementById('mainContent').innerHTML = `
+    <!-- Stats row -->
+    <div class="stats">
+      <div class="stat accent">
+        <div class="value">${total_charts}</div>
+        <div class="label">Charts Analyzed</div>
+      </div>
+      <div class="stat green">
+        <div class="value">${totalAAA}</div>
+        <div class="label">AAA Achieved</div>
+      </div>
+      <div class="stat yellow">
+        <div class="value">${model.aaa_border}</div>
+        <div class="label">AAA Border (50%)</div>
+      </div>
+      <div class="stat">
+        <div class="value">${(totalAAA / total_charts * 100).toFixed(1)}%</div>
+        <div class="label">Overall AAA Rate</div>
+      </div>
+    </div>
+
+    <!-- Charts row 1 -->
+    <div class="grid grid-2" style="margin-bottom:24px">
+      <div class="card">
+        <h2>Score vs Difficulty</h2>
+        <div class="chart-container tall">
+          <canvas id="scatterChart"></canvas>
+        </div>
+      </div>
+      <div class="card">
+        <h2>AAA Rate by Level</h2>
+        <div class="chart-container" style="height:200px">
+          <canvas id="levelChart"></canvas>
+        </div>
+        <h2 style="margin-top:20px">Performance Distribution</h2>
+        <div class="chart-container" style="height:200px">
+          <canvas id="perfDistChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tables -->
+    <div class="grid grid-2">
+      <div class="card">
+        <h2>Best Performing Charts</h2>
+        <div class="scroll-box">
+          <table class="perf-table">
+            <thead><tr>
+              <th>Song</th><th>Lv</th><th>Tier</th><th>Diff</th>
+              <th>Score</th><th>Perf</th><th>Label</th>
+            </tr></thead>
+            <tbody id="bestTable"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Worst Performing Charts</h2>
+        <div class="scroll-box">
+          <table class="perf-table">
+            <thead><tr>
+              <th>Song</th><th>Lv</th><th>Tier</th><th>Diff</th>
+              <th>Score</th><th>Perf</th><th>Label</th>
+            </tr></thead>
+            <tbody id="worstTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // Build charts
+  buildScatterChart('scatterChart', charts, model);
+  buildLevelChart('levelChart', level_summary);
+  buildPerfDistChart('perfDistChart', charts);
+
+  // Build tables
+  document.getElementById('bestTable').innerHTML = buildTable(charts, 30);
+  document.getElementById('worstTable').innerHTML = buildTable([...charts].reverse(), 30);
+}
+
+// ── Init ────────────────────────────────────────────────────────────────
+async function init() {
+  const modes = await fetchModes();
+
+  // Populate mode selector (unique modes)
+  const selMode = document.getElementById('selMode');
+  const selDiff = document.getElementById('selDiff');
+  const uniqueModes = [...new Set(modes.map(m => m.mode))];
+  uniqueModes.forEach(m => {
+    const opt = document.createElement('option');
+    opt.value = m; opt.textContent = m;
+    if (m === 'SP') opt.selected = true;
+    selMode.appendChild(opt);
+  });
+
+  function updateDiffOptions() {
+    const curMode = selMode.value;
+    const available = modes.filter(m => m.mode === curMode);
+    selDiff.innerHTML = '';
+    available.forEach(m => {
+      const opt = document.createElement('option');
+      opt.value = m.difficulty;
+      opt.textContent = `${m.difficulty} (${m.count})`;
+      if (m.difficulty === 'expert') opt.selected = true;
+      selDiff.appendChild(opt);
+    });
+  }
+
+  async function reload() {
+    const data = await fetchAnalysis(selMode.value, selDiff.value,
+                                     document.getElementById('selMinLv').value);
+    if (data.error) {
+      document.getElementById('mainContent').innerHTML =
+        `<div class="loading">${data.error}</div>`;
+      return;
+    }
+    render(data);
+  }
+
+  selMode.addEventListener('change', () => { updateDiffOptions(); reload(); });
+  selDiff.addEventListener('change', reload);
+  document.getElementById('selMinLv').addEventListener('change', reload);
+
+  updateDiffOptions();
+  reload();
+}
+
+init();
+</script>
+</body>
+</html>
