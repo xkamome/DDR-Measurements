@@ -86,6 +86,51 @@ CREATE TABLE IF NOT EXISTS scores (
 CREATE INDEX IF NOT EXISTS idx_scores_player  ON scores(player_id);
 CREATE INDEX IF NOT EXISTS idx_scores_song    ON scores(song_id);
 CREATE INDEX IF NOT EXISTS idx_scores_mode    ON scores(mode, difficulty);
+
+-- IRT computed results
+CREATE TABLE IF NOT EXISTS computed_difficulties (
+    song_id         TEXT NOT NULL,
+    mode            TEXT NOT NULL,
+    difficulty      TEXT NOT NULL,
+    level           INTEGER,
+    song_name       TEXT,
+    seed_difficulty REAL,
+    d_aaa           REAL,
+    se_aaa          REAL,
+    d_pass          REAL,
+    se_pass         REAL,
+    d_score         REAL,
+    se_score        REAL,
+    confidence      REAL,
+    n_observations  INTEGER,
+    updated_at      TEXT,
+    PRIMARY KEY (song_id, mode, difficulty)
+);
+
+CREATE TABLE IF NOT EXISTS player_ratings (
+    player_id       INTEGER NOT NULL,
+    mode            TEXT NOT NULL,
+    difficulty      TEXT NOT NULL,
+    theta_aaa       REAL,
+    theta_pass      REAL,
+    theta_score     REAL,
+    n_scores        INTEGER,
+    updated_at      TEXT,
+    PRIMARY KEY (player_id, mode, difficulty)
+);
+
+CREATE TABLE IF NOT EXISTS rating_runs (
+    run_id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    mode            TEXT,
+    difficulty      TEXT,
+    n_players       INTEGER,
+    n_songs         INTEGER,
+    n_observations  INTEGER,
+    prior_sigma     REAL,
+    iterations      INTEGER,
+    converged       INTEGER,
+    run_at          TEXT
+);
 """
 
 

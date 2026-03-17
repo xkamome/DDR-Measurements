@@ -115,6 +115,56 @@
     padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 0.85em;
   }
   .tab-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+  /* Nav tabs */
+  .nav-tabs {
+    display: flex; gap: 0; background: var(--surface);
+    border-bottom: 2px solid var(--border);
+  }
+  .nav-tab {
+    padding: 12px 24px; cursor: pointer; font-size: 0.95em;
+    font-weight: 600; color: var(--muted); border: none; background: none;
+    border-bottom: 3px solid transparent; transition: all 0.2s;
+  }
+  .nav-tab:hover { color: var(--text); }
+  .nav-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  /* Difficulty table specific */
+  .diff-table { width: 100%; border-collapse: collapse; font-size: 0.85em; }
+  .diff-table th {
+    text-align: left; padding: 10px 12px; border-bottom: 2px solid var(--border);
+    color: var(--muted); font-weight: 600; font-size: 0.8em;
+    text-transform: uppercase; letter-spacing: 0.5px; position: sticky; top: 0;
+    background: var(--surface); cursor: pointer; user-select: none;
+  }
+  .diff-table th:hover { color: var(--accent); }
+  .diff-table td { padding: 7px 12px; border-bottom: 1px solid var(--border); }
+  .diff-table tr:hover td { background: rgba(108, 92, 231, 0.08); }
+  .conf-bar {
+    display: inline-block; height: 8px; border-radius: 4px;
+    background: var(--accent); min-width: 2px;
+  }
+  .diff-delta { font-size: 0.8em; }
+  .diff-delta.up { color: var(--red); }
+  .diff-delta.down { color: var(--green); }
+  .diff-delta.same { color: var(--muted); }
+
+  /* Player list */
+  .player-card {
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: 8px; padding: 12px 16px; display: flex;
+    justify-content: space-between; align-items: center;
+  }
+  .player-card .pname { font-weight: 600; }
+  .player-card .pstats { color: var(--muted); font-size: 0.85em; }
+  .player-list { display: flex; flex-direction: column; gap: 8px; }
+
+  .info-box {
+    background: rgba(108, 92, 231, 0.1); border: 1px solid rgba(108, 92, 231, 0.3);
+    border-radius: 8px; padding: 12px 16px; margin-bottom: 16px;
+    font-size: 0.85em; color: var(--muted);
+  }
+  .info-box strong { color: var(--accent); }
 </style>
 </head>
 <body>
@@ -128,7 +178,13 @@
   </div>
 </div>
 
-<div class="controls">
+<div class="nav-tabs">
+  <button class="nav-tab active" data-page="analysis">Player Analysis</button>
+  <button class="nav-tab" data-page="difficulty">Difficulty Table (IRT)</button>
+  <button class="nav-tab" data-page="players">Players</button>
+</div>
+
+<div class="controls" id="analysisControls">
   <label>Mode</label>
   <select id="selMode"></select>
   <label>Difficulty</label>
@@ -486,6 +542,7 @@ async function init() {
     });
   }
 
+  window.reload = reload;
   async function reload() {
     const data = await fetchAnalysis(selMode.value, selDiff.value,
                                      document.getElementById('selMinLv').value);
@@ -504,6 +561,189 @@ async function init() {
   updateDiffOptions();
   reload();
 }
+
+// ── Difficulty Table Page ─────────────────────────────────────────────
+async function fetchDifficultyTable(mode, diff, sort) {
+  const res = await fetch(`/api/difficulty_table?mode=${mode}&diff=${diff}&sort=${sort}`);
+  return res.json();
+}
+
+async function fetchPlayers() {
+  const res = await fetch('/api/players');
+  return res.json();
+}
+
+let diffSortBy = 'd_score';
+let diffSortAsc = false;
+
+async function renderDifficultyPage() {
+  const mode = document.getElementById('selMode')?.value || 'SP';
+  const diff = document.getElementById('selDiff')?.value || 'expert';
+  const data = await fetchDifficultyTable(mode, diff, diffSortBy);
+  destroyCharts();
+
+  if (data.error) {
+    document.getElementById('mainContent').innerHTML =
+      `<div class="loading">${data.error}</div>`;
+    return;
+  }
+
+  const { songs, meta } = data;
+
+  // Group by level for summary
+  const byLevel = {};
+  songs.forEach(s => {
+    if (!byLevel[s.level]) byLevel[s.level] = [];
+    byLevel[s.level].push(s);
+  });
+
+  const metaHtml = meta.run_at
+    ? `<div class="info-box">
+        <strong>Last IRT run:</strong> ${new Date(meta.run_at).toLocaleString()} |
+        <strong>Players:</strong> ${meta.n_players} |
+        <strong>Songs:</strong> ${meta.n_songs} |
+        <strong>Observations:</strong> ${meta.n_observations} |
+        <strong>Converged:</strong> ${meta.converged ? 'Yes' : 'No'} (${meta.iterations} iter)
+       </div>`
+    : '';
+
+  document.getElementById('mainContent').innerHTML = `
+    ${metaHtml}
+    <div class="stats">
+      <div class="stat accent">
+        <div class="value">${songs.length}</div>
+        <div class="label">Songs Rated</div>
+      </div>
+      <div class="stat green">
+        <div class="value">${meta.n_players || '?'}</div>
+        <div class="label">Players Contributing</div>
+      </div>
+      <div class="stat yellow">
+        <div class="value">${meta.n_observations || '?'}</div>
+        <div class="label">Total Observations</div>
+      </div>
+      <div class="stat">
+        <div class="value">${songs.length > 0 ? (songs.reduce((a,s) => a + s.confidence, 0) / songs.length * 100).toFixed(0) + '%' : '—'}</div>
+        <div class="label">Avg Confidence</div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <h2>IRT Difficulty Table — ${mode} ${diff.toUpperCase()}</h2>
+      <div class="scroll-box" style="max-height:700px">
+        <table class="diff-table" id="diffTable">
+          <thead><tr>
+            <th data-sort="song_name">Song</th>
+            <th data-sort="level">Lv</th>
+            <th data-sort="seed_difficulty">3IC</th>
+            <th data-sort="d_score">d_score</th>
+            <th data-sort="d_aaa">d_aaa</th>
+            <th data-sort="d_pass">d_pass</th>
+            <th>Δ (vs 3IC)</th>
+            <th data-sort="confidence">Conf</th>
+            <th data-sort="n_observations">N</th>
+          </tr></thead>
+          <tbody id="diffTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  // Fill table
+  const tbody = document.getElementById('diffTableBody');
+  tbody.innerHTML = songs.map(s => {
+    const delta = s.d_score - (s.seed_difficulty || s.d_score);
+    const deltaClass = Math.abs(delta) < 0.1 ? 'same' : delta > 0 ? 'up' : 'down';
+    const deltaStr = delta > 0 ? `+${delta.toFixed(2)}` : delta.toFixed(2);
+    const confWidth = Math.round(s.confidence * 60);
+    return `<tr>
+      <td>${escHtml(s.song_name || '?')}</td>
+      <td>${s.level || '?'}</td>
+      <td>${s.seed_difficulty?.toFixed(2) ?? '—'}</td>
+      <td><strong>${s.d_score?.toFixed(3) ?? '—'}</strong></td>
+      <td>${s.d_aaa?.toFixed(2) ?? '—'}</td>
+      <td>${s.d_pass?.toFixed(2) ?? '—'}</td>
+      <td><span class="diff-delta ${deltaClass}">${deltaStr}</span></td>
+      <td><span class="conf-bar" style="width:${confWidth}px"></span> ${(s.confidence*100).toFixed(0)}%</td>
+      <td>${s.n_observations}</td>
+    </tr>`;
+  }).join('');
+
+  // Sort headers
+  document.querySelectorAll('#diffTable th[data-sort]').forEach(th => {
+    th.addEventListener('click', () => {
+      const field = th.dataset.sort;
+      if (diffSortBy === field) diffSortAsc = !diffSortAsc;
+      else { diffSortBy = field; diffSortAsc = false; }
+      renderDifficultyPage();
+    });
+  });
+}
+
+// ── Players Page ─────────────────────────────────────────────────────
+async function renderPlayersPage() {
+  destroyCharts();
+  const players = await fetchPlayers();
+
+  document.getElementById('mainContent').innerHTML = `
+    <div class="stats">
+      <div class="stat accent">
+        <div class="value">${players.length}</div>
+        <div class="label">Registered Players</div>
+      </div>
+      <div class="stat green">
+        <div class="value">${players.reduce((a,p) => a + (p.n_scores || 0), 0).toLocaleString()}</div>
+        <div class="label">Total Scores</div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <h2>Player Rankings</h2>
+      <div class="info-box">
+        Rankings based on IRT θ_score (continuous score model).
+        Higher = stronger player. Run <code>python generate_ratings.py</code> to update.
+      </div>
+      <div class="player-list" id="playerList"></div>
+    </div>
+  `;
+
+  const list = document.getElementById('playerList');
+  list.innerHTML = players.map((p, i) => {
+    const theta = p.theta_score != null ? p.theta_score.toFixed(2) : '—';
+    const thetaAAA = p.theta_aaa != null ? p.theta_aaa.toFixed(2) : '—';
+    return `<div class="player-card">
+      <div>
+        <span class="pname">#${i+1} ${escHtml(p.player_name || 'Unknown')}</span>
+        <span class="pstats"> — ${p.ddr_code || ''}</span>
+      </div>
+      <div style="text-align:right">
+        <div>θ_score: <strong style="color:var(--accent)">${theta}</strong>
+             θ_aaa: <strong style="color:var(--yellow)">${thetaAAA}</strong></div>
+        <div class="pstats">${(p.n_scores || 0).toLocaleString()} scores |
+             Flare SP: ${p.flare_sp || '—'}</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ── Page Navigation ──────────────────────────────────────────────────
+let currentPage = 'analysis';
+
+function switchPage(page) {
+  currentPage = page;
+  document.querySelectorAll('.nav-tab').forEach(t =>
+    t.classList.toggle('active', t.dataset.page === page));
+  document.getElementById('analysisControls').style.display =
+    page === 'analysis' ? 'flex' : 'none';
+
+  if (page === 'analysis') reload();
+  else if (page === 'difficulty') renderDifficultyPage();
+  else if (page === 'players') renderPlayersPage();
+}
+
+document.querySelectorAll('.nav-tab').forEach(tab => {
+  tab.addEventListener('click', () => switchPage(tab.dataset.page));
+});
 
 init();
 </script>

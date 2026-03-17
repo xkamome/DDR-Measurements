@@ -116,6 +116,55 @@ def get_analysis(mode="SP", diff="expert", min_level=0):
     }
 
 
+# ── IRT Difficulty Table ───────────────────────────────────────────────
+
+def get_difficulty_table(mode="SP", diff="expert", sort_by="d_score"):
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+
+    # Check if computed_difficulties table exists and has data
+    try:
+        rows = conn.execute("""
+            SELECT song_id, song_name, level, seed_difficulty,
+                   d_aaa, se_aaa, d_pass, se_pass,
+                   d_score, se_score, confidence, n_observations
+            FROM computed_difficulties
+            WHERE mode=? AND difficulty=?
+            ORDER BY d_score DESC
+        """, (mode, diff)).fetchall()
+    except sqlite3.OperationalError:
+        rows = []
+
+    if not rows:
+        conn.close()
+        return {"error": "No IRT ratings yet. Run generate_ratings.py first.",
+                "songs": [], "meta": {}}
+
+    songs = [dict(r) for r in rows]
+
+    # Get last run info
+    try:
+        run = conn.execute("""
+            SELECT * FROM rating_runs
+            WHERE mode=? AND difficulty=?
+            ORDER BY run_at DESC LIMIT 1
+        """, (mode, diff)).fetchone()
+        meta = dict(run) if run else {}
+    except sqlite3.OperationalError:
+        meta = {}
+
+    conn.close()
+
+    # Sort
+    valid_sorts = {"d_score", "d_aaa", "d_pass", "seed_difficulty",
+                   "level", "confidence"}
+    if sort_by not in valid_sorts:
+        sort_by = "d_score"
+    songs.sort(key=lambda x: x.get(sort_by) or 0, reverse=True)
+
+    return {"songs": songs, "meta": meta}
+
+
 # ── HTTP Handler ───────────────────────────────────────────────────────────
 
 class DDRHandler(SimpleHTTPRequestHandler):
@@ -148,6 +197,42 @@ class DDRHandler(SimpleHTTPRequestHandler):
             conn.close()
             self._json_response([{"mode": r[0], "difficulty": r[1],
                                   "count": r[2]} for r in rows])
+
+        elif parsed.path == "/api/difficulty_table":
+            qs = parse_qs(parsed.query)
+            mode = qs.get("mode", ["SP"])[0]
+            diff = qs.get("diff", ["expert"])[0]
+            sort_by = qs.get("sort", ["d_score"])[0]
+            data = get_difficulty_table(mode, diff, sort_by)
+            self._json_response(data)
+
+        elif parsed.path == "/api/players":
+            conn = sqlite3.connect(DB_PATH)
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute("""
+                SELECT p.player_id, p.player_name, p.ddr_code,
+                       p.flare_sp, p.flare_dp,
+                       COUNT(s.score_id) as n_scores,
+                       pr.theta_aaa, pr.theta_score
+                FROM players p
+                LEFT JOIN scores s ON p.player_id = s.player_id AND s.score IS NOT NULL
+                LEFT JOIN player_ratings pr ON p.player_id = pr.player_id
+                    AND pr.mode = 'SP' AND pr.difficulty = 'expert'
+                GROUP BY p.player_id
+                ORDER BY pr.theta_score DESC
+            """).fetchall()
+            conn.close()
+            self._json_response([dict(r) for r in rows])
+
+        elif parsed.path == "/api/rating_runs":
+            conn = sqlite3.connect(DB_PATH)
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute("""
+                SELECT * FROM rating_runs ORDER BY run_at DESC LIMIT 20
+            """).fetchall()
+            conn.close()
+            self._json_response([dict(r) for r in rows])
+
         else:
             super().do_GET()
 
